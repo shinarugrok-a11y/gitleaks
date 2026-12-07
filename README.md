@@ -182,7 +182,30 @@ If there is no target specified as a positional argument, then gitleaks will att
 #### Dir
 
 The `dir` (aliases include `files`, `directory`) command lets you scan directories and files. Example: `gitleaks dir -v path_to_directory_or_file`.
+
 If there is no target specified as a positional argument, then gitleaks will scan the current working directory.
+
+#### Status-only directory scans (fork feature)
+
+Use `gitleaks dir --status-only ./staged-output` to scan an explicit file or
+directory and emit one JSON object with a `status` field, without printing
+findings, paths, snippets, or diagnostic logs. Intended for a local,
+stable staging directory whose scan rules and ignore policy you control.
+
+| Status | Exit code | Meaning |
+| --- | --- | --- |
+| `clean` | 0 | The scan finished with no findings under the configured rules. |
+| `incomplete` | 1 | The target was missing or invalid, or a filesystem error interrupted the scan. |
+| `findings` | 2 | The scan finished with one or more findings. |
+
+Only accept the `clean` object **and** exit code zero. Missing output,
+including on configuration failure or interruption, is not a pass.
+The mode rejects reporting, diagnostics, baseline, archive traversal,
+symlink traversal, and custom exit-code flags. It also rejects symlinks
+and other non-regular entries it encounters. Normal rule exclusions
+and content-type skips still apply; a clean result does not certify
+that every byte was inspected. Without the flag, existing output and exit
+codes are unchanged.
 
 #### Stdin
 

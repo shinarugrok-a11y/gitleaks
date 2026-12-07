@@ -54,6 +54,8 @@ type Files struct {
 	Path            string
 	Sema            *semgroup.Group
 	MaxArchiveDepth int
+	// StrictFS propagates traversal, open and fragment read errors.
+	StrictFS bool
 }
 
 // scanTargets yields scan targets to a callback func
@@ -63,6 +65,9 @@ func (s *Files) scanTargets(ctx context.Context, yield func(ScanTarget, error) e
 		logger := logging.With().Str("path", path).Logger()
 
 		if err != nil {
+			if s.StrictFS {
+				return err
+			}
 			if os.IsPermission(err) {
 				// This seems to only fail on directories at this stage.
 				logger.Warn().Err(errors.New("permission denied")).Msg("skipping directory")
@@ -74,6 +79,9 @@ func (s *Files) scanTargets(ctx context.Context, yield func(ScanTarget, error) e
 
 		info, err := d.Info()
 		if err != nil {
+			if s.StrictFS {
+				return err
+			}
 			if d.IsDir() {
 				logger.Error().Err(err).Msg("skipping directory: could not get info")
 				return filepath.SkipDir
@@ -83,6 +91,9 @@ func (s *Files) scanTargets(ctx context.Context, yield func(ScanTarget, error) e
 		}
 
 		if !d.IsDir() {
+			if s.StrictFS && !info.Mode().IsRegular() {
+				return errors.New("not a regular file")
+			}
 			// Empty; nothing to do here.
 			if info.Size() == 0 {
 				logger.Debug().Msg("skipping empty file")
@@ -140,6 +151,36 @@ func (s *Files) scanTargets(ctx context.Context, yield func(ScanTarget, error) e
 
 // Fragments yields fragments from files discovered under the path
 func (s *Files) Fragments(ctx context.Context, yield FragmentsFunc) error {
+	if s.StrictFS {
+		// In strict mode the first I/O failure makes the result incomplete.
+		// Process staged files in traversal order and return that error
+		// directly, rather than letting the worker pool discard it.
+		return s.scanTargets(ctx, func(target ScanTarget, err error) error {
+			if err != nil {
+				return err
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			f, err := os.Open(target.Path)
+			if err != nil {
+				return err
+			}
+			defer f.Close()
+			file := File{
+				Content: f,
+				Path:    target.Path,
+				Config:  s.Config,
+			}
+			return file.Fragments(ctx, func(fragment Fragment, err error) error {
+				if err != nil {
+					return err
+				}
+				return yield(fragment, nil)
+			})
+		})
+	}
+
 	var wg sync.WaitGroup
 
 	err := s.scanTargets(ctx, func(scanTarget ScanTarget, err error) error {

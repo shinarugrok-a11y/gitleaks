@@ -105,6 +105,11 @@ func init() {
 var logLevel = zerolog.InfoLevel
 
 func initLog() {
+	if statusOnly, _ := directoryCmd.Flags().GetBool("status-only"); statusOnly {
+		// Install before configuration/flag diagnostics can emit details.
+		logging.Logger = logging.Logger.Output(io.Discard)
+		return
+	}
 	ll, err := rootCmd.Flags().GetString("log-level")
 	if err != nil {
 		logging.Fatal().Msg(err.Error())
